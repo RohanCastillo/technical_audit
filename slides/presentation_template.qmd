@@ -1,0 +1,19 @@
+---
+title: "Technical Audit of a Labor-Income Scoring Model"
+author: "Team"
+format: revealjs
+execute:
+  echo: false
+---
+
+## Setup & Data
+
+## Inquiry 1: Standard Explainers
+
+## Inquiry 2: Conditional Estimator
+
+## Inquiry 3: CA vs. TX
+
+## Inquiry 4: Recommendation
+
+## Questions

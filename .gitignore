@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+!vendor_api.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Quarto render output
+/.quarto/
+*_files/
+report/*.html
+report/*.pdf
+slides/*.html
+
+**/*.quarto_ipynb
