@@ -1,3 +1,4 @@
+
 ---
 title: "Technical Audit Assignment: Empirical Evaluation of Labor Force Scoring Models"
 subtitle: "Course: Explainable AI | Team Project 1"
@@ -15,6 +16,7 @@ format:
 Your team has been retained by a regulatory oversight commission to audit a proprietary credit and labor-income scoring model (`vendor_api`). The vendor model outputs predicted probabilities indicating whether an applicant's income exceeds $50,000 annually.
 
 The vendor provided an API endpoint exposing only:
+
 ```python
 import vendor_api
 
@@ -25,11 +27,10 @@ predictions = vendor_api.predict(X_audit)           # Shape: (N,)
 
 You are provided with an empirical audit sample in `data/audit_sample.parquet` containing 10,000 real individual records drawn from US Census American Community Survey (ACS) Public Use Microdata.
 
-
-
 ## The Audit Inquiries
 
 ### Inquiry 1: Evaluation of Standard Marginal and Coalition Explainers
+
 The vendor submitted an interpretability report using standard explainability tools, claiming that **Occupation (`OCCP`)** is the dominant determinant of credit eligibility.
 
 Your team must audit both marginal permutation (PFI) and coalition-based game-theoretic attributions (KernelSHAP) to evaluate their validity under correlated features:
@@ -47,6 +48,7 @@ Your team must audit both marginal permutation (PFI) and coalition-based game-th
    - **The K-Means Manifold Violation**: To circumvent runtime constraints, apply $k$-means background compression (`shap.kmeans(X_audit, 10)`). Inspect the resulting cluster centroids: demonstrate that averaging discrete occupational codes creates synthetic, fractional values (e.g., non-existent occupation codes). Explain how masking features with these synthetic centroids evaluates the black-box model in unpopulated regions of feature space, reproducing the same off-manifold distortion observed in marginal shuffling.
 
 ### Inquiry 2: First-Principles Implementation of a Conditional Effect Estimator
+
 Because standard marginal shuffling evaluates impossible feature pairings, your team must formulate an alternative method from first principles:
 
 1. Divide the continuous domain of **Hours Worked (`WKHP`)** into discrete quantile intervals.
@@ -56,23 +58,25 @@ Because standard marginal shuffling evaluates impossible feature pairings, your 
 5. **Requirement**: Implement this algorithm from scratch using pure NumPy arrays. You may not import high-level third-party interpretability libraries for this calculation.
 
 ### Inquiry 3: Comparative Analysis on In-State vs. Out-of-State Data
+
 Your audit sample contains individuals from two distinct economic regions (California and Texas).
 
 1. Compare your custom conditional response curve against standard marginal dependence plots across both regional subsets.
 2. Document where the methods diverge and analyze how regional differences in the labor market alter feature dependencies.
 
 ### Inquiry 4: Deployment & Regulatory Recommendation
+
 Formulate an operational recommendation for the oversight commission:
 
 - Can this model be safely deployed for credit decisions as-is?
 - If deployed, what specific operational safeguards or input validation filters must be mandated to prevent exploitation of unobserved feature regions?
 - Should the model be prohibited from deployment until retrained with joint distribution constraints?
 
-
 # Audit Findings
 
 ```{python}
 #| label: setup
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -85,19 +89,465 @@ df = pd.read_parquet("data/audit_sample.parquet")
 
 ## 1. Setup & Data Overview
 
+### Looking at the Initial Dataset
+
+The Census dataset provided has 10,000 observations and 12 variables. Some of the variables include age, occupation, class of worker, education level, weekly working hours, personal income and state.
+
+A first check of missing values with pandas showed that there were no null values in any of the 12 columns. This gave us a better understanding of the overall structure of the dataset before starting the model audit. Also, before we can properly interpret the predictions of the model, we will need to look more closely at the distribution of the different features and what the coded values mean.
+
+```{python}
+#| label: dataset-overview
+
+print("Dataset shape:", df.shape)
+
+print("Column names:")
+print(df.columns.tolist())
+
+print("Missing values:")
+print(df.isnull().sum())
+```
+
+### Feature Distribution Analysis
+
+```{python}
+#| label: feature-distributions
+
+# Examine the numerical features
+print("Age and weekly hours summary:")
+print(df[["AGEP", "WKHP"]].describe())
+
+# Examine the most common occupation codes
+print("\nMost common occupation codes:")
+print(df["OCCP"].value_counts().head(10))
+
+# Examine the class-of-worker categories
+print("\nClass of worker distribution:")
+print(df["COW"].value_counts().sort_index())
+
+# Examine the state distribution
+print("\nState distribution:")
+print(df["STATE"].value_counts().sort_index())
+
+# Graph age and weekly working hours
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+
+axes[0].hist(df["AGEP"], bins=20, edgecolor="black")
+axes[0].set_title("Age Distribution")
+axes[0].set_xlabel("Age")
+axes[0].set_ylabel("Number of Records")
+
+axes[1].hist(df["WKHP"], bins=20, edgecolor="black")
+axes[1].set_title("Weekly Working Hours")
+axes[1].set_xlabel("Hours Worked Per Week")
+axes[1].set_ylabel("Number of Records")
+
+plt.tight_layout()
+plt.show()
+```
+
+After looking at the feature distributions we found that the average age in the dataset was approximately 46 years old, while the average number of hours worked per week was around 38.32. The dataset was also evenly divided between California and Texas, with 5,000 observations from each state.
+We also noticed that certain occupation and class-of-worker categories were more common in the dataset than others.This is important because the distribution of features can help us better understand the dataset before evaluating the explanations provided by the model.
+
+### Baseline Model Predictions
+
+```{python}
+#| label: baseline-predictions
+
+probs = vendor_api.predict_proba(df)
+
+print("Prediction shape:", probs.shape)
+
+print("First five predictions:")
+print(probs[:5])
+
+income_probs = probs[:, 1]
+
+print("Average probability:", income_probs.mean())
+print("Minimum probability:", income_probs.min())
+print("Maximum probability:", income_probs.max())
+```
+
+From the  baseline model predictions, the average probability that a person get over $50,000 was approximately 16.06%. The lowest predicted probability was around 0.13%, while the highest was approximately 87.17%.
+These results show that the model gives different probability scores depending on the information provided for each individual. The average probability was relatively low, which suggests that the model generally assigned lower probabilities of earning over $50,000 across the dataset. However, these predictions alone do not tell us whether the model is accurate or whether its explanations are reliable.
+
+### Distribution of Baseline Predictions
+
+```{python}
+#| label: baseline-distribution
+#| fig-cap: "Distribution of predicted probabilities of income exceeding $50,000."
+
+plt.figure(figsize=(9, 5))
+
+plt.hist(income_probs, bins=30, edgecolor="black")
+
+plt.xlabel("Predicted Probability of Income Over $50,000")
+plt.ylabel("Number of Census Records")
+plt.title("Distribution of Baseline Income Predictions")
+
+plt.tight_layout()
+plt.show()
+```
+
 ## 2. Inquiry 1: Standard Explainers
 
 ### Permutation Feature Importance
 
 ### KernelSHAP Wall-Clock Projection
 
+```{python}
+#| label: kernelshap-latency
+
+import time
+
+# Select 100 records to measure model speed
+X_test = df.iloc[:100].copy()
+
+# Warm up the model
+vendor_api.predict_proba(X_test)
+
+# Measure the time for 100 predictions
+start = time.perf_counter()
+vendor_api.predict_proba(X_test)
+elapsed = time.perf_counter() - start
+
+# Calculate average time per record
+tau = elapsed / len(X_test)
+
+# Estimate the time for exact KernelSHAP
+total_evaluations = (2 ** 10) * 10000
+estimated_seconds = tau * total_evaluations
+
+print("Time per prediction:", tau, "seconds")
+print("Total model evaluations:", total_evaluations)
+print("Estimated KernelSHAP runtime:", estimated_seconds, "seconds")
+print("Estimated runtime in hours:", estimated_seconds / 3600)
+```
+
+From the KernelSHAP wall-clock projection, we calculated that evaluating all possible feature combinations with 10 features and 10,000 background records would require 10,240,000 model evaluations for a single person.
+
+After measuring the vendor model's prediction speed using 100 records, we estimated that these evaluations would take approximately `{python} round(estimated_seconds, 2)` seconds. But this is only an estimate of the runtime from the average prediction time per batch. The actual KernelSHAP runtime may change because of the other calculations and processing overhead.
+
 ### Coalition Budget Profiling
+
+```{python}
+#| label: coalition-budget-profiling
+
+import shap
+import time
+
+# Use the same 10 features for each experiment
+feature_columns = [
+    "AGEP", "COW", "SCHL", "MAR", "OCCP",
+    "POBP", "RELP", "WKHP", "SEX", "RAC1P"
+]
+
+X = df[feature_columns].copy()
+
+# Keep the remaining model inputs fixed using audit data
+reference = df.iloc[100].copy()
+
+def predict_income(X_input):
+    X_input = np.asarray(X_input)
+
+    if X_input.ndim == 1:
+        X_input = X_input.reshape(1, -1)
+
+    model_input = pd.DataFrame(
+        np.tile(reference.to_numpy(), (len(X_input), 1)),
+        columns=df.columns
+    )
+
+    model_input[feature_columns] = X_input
+
+    return vendor_api.predict_proba(model_input)[:, 1]
+
+# Use 20 real records as background data
+background = X.iloc[:20].to_numpy()
+
+# Explain the same applicant for every budget
+applicant = X.iloc[[100]].to_numpy()
+
+explainer = shap.KernelExplainer(
+    predict_income,
+    background
+)
+
+# Test each sampling budget five times
+budgets = [20, 50, 100, 500]
+runtimes = []
+
+for budget in budgets:
+    measurements = []
+
+    for repeat in range(5):
+        start = time.perf_counter()
+
+        explainer.shap_values(
+            applicant,
+            nsamples=budget,
+            silent=True
+        )
+
+        elapsed = time.perf_counter() - start
+        measurements.append(elapsed)
+
+    average_runtime = np.mean(measurements)
+    runtimes.append(average_runtime)
+
+    print(f"Budget {budget}: {average_runtime:.4f} seconds")
+
+plt.figure(figsize=(8, 5))
+plt.plot(budgets, runtimes, marker="o")
+
+plt.xlabel("Coalition Sampling Budget (M)")
+plt.ylabel("Average Runtime (seconds)")
+plt.title("KernelSHAP Average Runtime vs. Sampling Budget")
+
+plt.tight_layout()
+plt.show()
+```
+
+In the Coalition Budget Profiling experiment, we tested KernelSHAP with four sampling budgets: 20, 50, 100, and 500. We found that the runtime varied between sampling budgets, with the largest budget taking the longest on average. The budget of 20 took approximately 0.0021 seconds, while the budget of 500 took approximately 0.0041 seconds. This shows that larger sampling budgets can require more computation, although these results were measured using only one applicant and a background sample of 20 records.
+These results illustrate the trade-off between the amount of computation required and the number of feature combinations evaluated by KernelSHAP.
+
+
+For these KernelSHAP experiments, we selected 10 features from the dataset and used 20 records as the background sample. The remaining two variables, PINCP and STATE, were held constant using the values from the applicant being explained. Because of this, our results reflect the behavior of KernelSHAP in this specific setup rather than across the entire 12-variable dataset.
 
 ### Stochastic Instability
 
+```{python}
+#| label: stochastic-instability
+
+# Five different random seeds
+seeds = [0, 1, 2, 3, 4]
+
+results = []
+
+for seed in seeds:
+    np.random.seed(seed)
+
+    # Explain the same applicant with M = 50
+    values = explainer.shap_values(
+        applicant,
+        nsamples=50,
+        silent=True
+    )
+
+    # Extract the feature attributions
+    values = np.asarray(values).reshape(-1)
+
+    results.append(values)
+
+# Convert results into a table
+results = np.array(results)
+
+shap_table = pd.DataFrame(
+    results,
+    columns=feature_columns,
+    index=seeds
+)
+
+shap_table.index.name = "Random Seed"
+
+print("SHAP values across five random seeds:")
+print(shap_table[["OCCP", "COW"]])
+
+# Calculate standard deviation
+print("\nStandard deviation:")
+print(shap_table[["OCCP", "COW"]].std(ddof=0))
+
+# Compare feature importance rankings
+rankings = shap_table.abs().rank(
+    axis=1,
+    ascending=False,
+    method="min"
+)
+
+print("\nFeature importance rankings:")
+print(rankings[["OCCP", "COW"]])
+
+# Check whether the rankings change across seeds
+print("\nOCCP ranking changes:",
+      rankings["OCCP"].nunique() > 1)
+
+print("COW ranking changes:",
+      rankings["COW"].nunique() > 1)
+```
+
+For the Stochastic Instability experiment, we ran KernelSHAP five times using different random seeds while keeping the same applicant and a sampling budget of 50. The results showed that the SHAP values for occupation (OCCP) and class of worker (COW) changed between runs.
+Both features had a standard deviation of approximately 0.002709, and their importance rankings also changed depending on the random seed. This suggests that the explanations may not always be consistent when using a smaller sampling budget.
+Since we only tested one applicant using 20 background records, we cannot assume that KernelSHAP would give inconsistent explanations for everyone.
+
+One limitation of our KernelSHAP experiments is that we only tested one applicant using 20 background records. We also received some convergence warnings when running KernelSHAP with different sampling budgets, which suggests that some of the calculations may have had numerical stability issues. Because of this, our results should be considered a small experiment rather than proof that KernelSHAP will behave the same way for every applicant.
+
 ### K-Means Manifold Violation
 
+```{python}
+#| label: kmeans-manifold
+
+# Compress the 10-feature audit data into 10 centroids
+compressed_background = shap.kmeans(X, 10)
+
+# Retrieve the generated centroid values
+centroids = pd.DataFrame(
+    compressed_background.data,
+    columns=feature_columns
+)
+
+# Compare centroid occupation codes to observed codes
+observed_occ = set(df["OCCP"].unique())
+
+centroid_occ = centroids["OCCP"]
+
+# A fractional OCCP value cannot be a valid integer occupation code
+fractional_occ = ~np.isclose(
+    centroid_occ,
+    np.round(centroid_occ)
+)
+
+# Check whether centroid codes appear in the original data
+unsupported_occ = ~centroid_occ.isin(observed_occ)
+
+print("Occupation values generated by k-means:")
+print(centroid_occ.to_string(index=False))
+
+print("\nFractional occupation codes:",
+      int(fractional_occ.sum()), "out of", len(centroids))
+
+print("Occupation codes absent from the original dataset:",
+      int(unsupported_occ.sum()), "out of", len(centroids))
+
+print("\nCentroid occupation and worker-class values:")
+print(centroids[["OCCP", "COW"]].to_string(index=False))
+```
+
+### Arithmetic K-Means Centroid Comparison
+
+```{python}
+#| label: kmeans-arithmetic-centroids
+
+from sklearn.cluster import KMeans
+
+# Fit k-means and inspect arithmetic cluster centers
+kmeans = KMeans(n_clusters=10, random_state=42, n_init=10)
+kmeans.fit(X)
+
+mean_centroids = pd.DataFrame(
+    kmeans.cluster_centers_,
+    columns=feature_columns
+)
+
+mean_occ = mean_centroids["OCCP"]
+
+fractional_mean_occ = ~np.isclose(
+    mean_occ,
+    np.round(mean_occ)
+)
+
+unsupported_mean_occ = np.array([
+    not np.isclose(
+        code,
+        df["OCCP"].to_numpy(),
+        atol=1e-6,
+        rtol=0
+    ).any()
+    for code in mean_occ
+])
+
+print("Arithmetic centroid occupation codes:")
+print(mean_occ.to_string(index=False))
+
+print("\nFractional occupation codes:",
+      int(fractional_mean_occ.sum()), "out of 10")
+
+print("Codes absent from original dataset:",
+      int(unsupported_mean_occ.sum()), "out of 10")
+
+print("\nMean centroid OCCP and COW values:")
+print(mean_centroids[["OCCP", "COW"]].to_string(index=False))
+```
+
+### Verify Arithmetic Centroid Support
+
+```{python}
+#| label: verify-centroid-support
+
+# Check observed occupation codes
+observed_codes = df["OCCP"].to_numpy()
+
+# Compare using tolerance for floating-point precision
+unsupported_tolerant = np.array([
+    not np.isclose(
+        code,
+        observed_codes,
+        atol=1e-6,
+        rtol=0
+    ).any()
+    for code in mean_occ
+])
+
+print(
+    "Unsupported arithmetic centroid occupation codes:",
+    unsupported_tolerant.sum(),
+    "out of",
+    len(mean_occ)
+)
+
+# Check whether averaged COW codes are fractional
+fractional_cow = ~np.isclose(
+    mean_centroids["COW"],
+    np.round(mean_centroids["COW"]),
+    atol=1e-6,
+    rtol=0
+)
+
+print(
+    "Fractional class-of-worker codes:",
+    fractional_cow.sum(),
+    "out of",
+    len(mean_centroids)
+)
+```
+
+For the K-Means experiment, we compared the background created by SHAP with the arithmetic cluster centers generated using standard K-Means. We found that the SHAP background did not produce any fractional occupation codes, and all ten occupation values appeared in the original dataset.
+
+However, the arithmetic cluster centers produced one occupation value that was not found in the dataset, which was approximately 53.56. We also found that all ten arithmetic cluster centers had fractional class-of-worker values.
+
+These results show that averaging categorical features can create values that do not represent actual worker categories. This could cause problems when explaining a model because the predictions may be based on unrealistic feature values instead of records that represent real people.
+
 ### Formal Derivation of the Failure
+
+When we looked at the results from our experiments, we found that different explanation methods can create problems when the features in a dataset are related to each other. For example, occupation (OCCP) and class of worker (COW) represent categories that may be connected in real employment records.
+
+**the values of different features are randomly rearranged** and or can be  replaced with synthetic background values, the model can receive combinations that are not represented in the original dataset. This matters because the model may behave differently when it evaluates records that do not reflect realistic workers.
+
+Our KernelSHAP experiments also showed that using a smaller sampling budget can produce differences in feature attributions and rankings across random seeds. In the arithmetic k-means comparison, we found one unsupported occupation value and fractional class-of-worker values in all ten cluster centers. However, the actual SHAP k-means background did not produce fractional occupation codes in our experiment.
+
+Together, these results show that we need to carefully check how explanation methods work before using them to make important decisions results are used to make decisions. An explanation can appear mathematically valid without necessarily reflecting realistic relationships between the features in the original population.
+
+### Why the Explanation Methods Can Fail
+
+The main problem is that features in the dataset are not always independent. For example, occupation (OCCP) and class of worker (COW) may be related.
+
+A marginal explanation method can evaluate the model using a feature combination that does not follow the relationships in the original data.
+
+Mathematically, the difference is between:
+
+$$
+P(OCCP, COW)
+$$
+
+which represents the actual joint distribution of occupation and class of worker, and
+
+$$
+P(OCCP)P(COW)
+$$
+
+which represents the distribution we would expect if the two features were independent.
+
+When these two distributions are different, independently replacing feature values can cause the model to evaluate unrealistic combinations of workers.
+
+This matters because the explanation may reflect how the model behaves on synthetic records instead of how it behaves on realistic records from the dataset.
 
 ## 3. Inquiry 2: Conditional Effect Estimator on WKHP
 
