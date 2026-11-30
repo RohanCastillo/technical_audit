@@ -553,4 +553,145 @@ This matters because the explanation may reflect how the model behaves on synthe
 
 ## 4. Inquiry 3: CA vs. TX
 
+### California vs. Texas Marginal Dependence Analysis
+
+For this experiment, we compare how the vendor model responds to changes in weekly working hours for people in California and Texas.
+
+We use marginal dependence to evaluate the model at different values of weekly working hours while keeping the other features from each person's original record.
+
+```{python}
+#| label: ca-tx-marginal-dependence
+#| fig-cap: "Marginal dependence of predicted income probability on weekly working hours in California and Texas."
+
+# Separate the dataset by state
+ca_data = df[df["STATE"] == "CA"].copy()
+tx_data = df[df["STATE"] == "TX"].copy()
+
+print("California records:", len(ca_data))
+print("Texas records:", len(tx_data))
+
+# Use the same hours grid for both states
+hours_grid = np.unique(
+    np.round(
+        np.linspace(df["WKHP"].min(), df["WKHP"].max(), 15)
+    ).astype(int)
+)
+
+# Calculate marginal dependence from the vendor model
+def calculate_marginal_dependence(data, hours_grid):
+    average_predictions = []
+
+    for hours in hours_grid:
+        modified_data = data.copy()
+
+        # Change weekly hours for everyone in this state
+        modified_data["WKHP"] = hours
+
+        # Obtain predicted probability of income > $50,000
+        predictions = vendor_api.predict_proba(modified_data)[:, 1]
+
+        # Record the average probability
+        average_predictions.append(np.mean(predictions))
+
+    return np.array(average_predictions)
+
+# Calculate the curves for both states
+ca_marginal = calculate_marginal_dependence(
+    ca_data, hours_grid
+)
+
+tx_marginal = calculate_marginal_dependence(
+    tx_data, hours_grid
+)
+
+# Display a comparison table
+marginal_results = pd.DataFrame({
+    "Weekly Hours": hours_grid,
+    "California": ca_marginal,
+    "Texas": tx_marginal,
+    "CA - TX": ca_marginal - tx_marginal
+})
+
+print("Marginal dependence comparison:")
+print(marginal_results.round(4).to_string(index=False))
+
+# Create the comparison graph
+plt.figure(figsize=(10, 6))
+
+plt.plot(
+    hours_grid,
+    ca_marginal,
+    marker="o",
+    label="California"
+)
+
+plt.plot(
+    hours_grid,
+    tx_marginal,
+    marker="s",
+    label="Texas"
+)
+
+plt.xlabel("Weekly Working Hours (WKHP)")
+plt.ylabel("Average Predicted Probability of Income Over $50,000")
+plt.title("Marginal Dependence: California vs. Texas")
+plt.legend()
+plt.grid(alpha=0.3)
+
+plt.tight_layout()
+plt.show()
+```
+
+### Comparing the State Distributions
+
+Before interpreting the marginal dependence curves, we also compare the observed working-hour distributions in both states.
+
+```{python}
+#| label: ca-tx-feature-distributions
+
+print("California weekly hours:")
+print(ca_data["WKHP"].describe())
+
+print("\nTexas weekly hours:")
+print(tx_data["WKHP"].describe())
+
+print("\nAverage baseline predicted probability by state:")
+print(
+    df.assign(
+        predicted_probability=income_probs
+    ).groupby("STATE")["predicted_probability"].mean()
+)
+
+# Compare the actual distributions of weekly hours
+plt.figure(figsize=(10, 5))
+
+plt.hist(
+    ca_data["WKHP"],
+    bins=20,
+    alpha=0.5,
+    label="California",
+    density=True
+)
+
+plt.hist(
+    tx_data["WKHP"],
+    bins=20,
+    alpha=0.5,
+    label="Texas",
+    density=True
+)
+
+plt.xlabel("Weekly Working Hours (WKHP)")
+plt.ylabel("Density")
+plt.title("Observed Weekly Working Hours by State")
+plt.legend()
+
+plt.tight_layout()
+plt.show()
+```
+
+For the California and Texas marginal dependence experiment, we compared how the model's predicted probability of earning over $50,000 changed as weekly working hours increased. We noticed that the results were similar for both states, and the model gave higher predicted probabilities as weekly working hours increased.
+At 38 hours per week, California had an average predicted probability of approximately 14.36%, while Texas was slightly higher at 14.56%. We also found that the average weekly working hours were around 38.23 in California and 38.40 in Texas.
+Although the marginal dependence curves were very similar, this does not necessarily mean that the relationship between working hours and income is the same in both states. Because marginal dependence changes working hours independently of the other features, it may create combinations that do not represent realistic workers. We will need to compare these results with the conditional effect estimator to understand the differences between the two methods better.
+
 ## 5. Inquiry 4: Deployment Recommendation
