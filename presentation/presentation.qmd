@@ -1,0 +1,331 @@
+
+---
+title: "Technical Audit of Commercial Labor-Income Scoring Models"
+subtitle: "Explainable AI | Group 1"
+author:
+  - "Oluwasade Adeyemo"
+  - "Rohan Castillo"
+format:
+  revealjs:
+    theme: simple
+    slide-number: "c/t"
+    transition: fade
+    progress: true
+    controls: true
+    center: false
+    width: 1200
+    height: 750
+    margin: 0.08
+    embed-resources: true
+    background-color: "#4B1217"
+    code-overflow: wrap
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+<style>
+:root {
+  --wine: #4B1217;
+  --wine-dark: #350C13;
+  --accent: #D45360;
+  --soft-pink: #F9D9DD;
+}
+
+.reveal {
+  font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  color: #FFFFFF;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  -webkit-font-smoothing: antialiased;
+  background: radial-gradient(
+    ellipse at 87% 12%,
+    #6D202B 0%,
+    #4B1217 54%,
+    #350C13 100%
+  );
+}
+
+.reveal .slides section {
+  text-align: left;
+  font-size: 0.84em;
+  color: #FFFFFF;
+}
+
+.reveal .slides section h1,
+.reveal .slides section h2 {
+  font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  color: #FFFFFF;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 1.13;
+  text-transform: none;
+  text-shadow: none;
+}
+
+.reveal h2 {
+  font-size: 1.52em;
+  padding-bottom: 0.24em;
+  border-bottom: 5px solid var(--accent);
+  margin-bottom: 0.52em;
+}
+
+.reveal p,
+.reveal li {
+  line-height: 1.43;
+  color: #FFFFFF;
+}
+
+.reveal li {
+  margin: 0.21em 0;
+}
+
+.reveal ul {
+  padding-left: 0.36em;
+}
+
+.reveal strong {
+  color: var(--soft-pink);
+  font-weight: 750;
+}
+
+.reveal .slide-number {
+  background: #FFFFFF;
+  color: #4B1217;
+  font-weight: 750;
+  padding: 7px 12px;
+  border-radius: 8px 0 0 0;
+}
+
+.reveal .progress {
+  color: var(--accent);
+  height: 5px;
+}
+
+.reveal .controls {
+  color: #FFFFFF;
+}
+
+.reveal a {
+  color: var(--soft-pink);
+}
+
+.reveal .slides section.title-slide {
+  text-align: center;
+}
+
+.reveal .slides section.title-slide h1 {
+  color: #FFFFFF;
+  border: none;
+}
+
+.reveal .quarto-title-block .title {
+  font-size: 2.3em;
+  color: #FFFFFF !important;
+}
+
+.reveal .quarto-title-block .subtitle,
+.reveal .quarto-title-block .author,
+.reveal .quarto-title-block .date {
+  color: #F9D9DD !important;
+}
+
+.reveal img,
+.reveal figure img {
+  border: 4px solid #FFFFFF;
+  border-radius: 12px;
+  background: #FFFFFF;
+}
+
+.reveal .slides section.question-slide {
+  text-align: center;
+}
+
+.reveal .slides section.question-slide h2 {
+  border-bottom: none;
+  font-size: 2.3em;
+}
+
+.reveal .slides section.question-slide p {
+  color: #F9D9DD;
+  font-size: 1.3em;
+}
+</style>
+
+## The Audit Question
+
+**Can we trust explanations from a black-box model that predicts whether someone earns over $50,000?**
+
+- We evaluate explanations from a commercial scoring model.
+- We investigate KernelSHAP, feature dependencies, and regional differences.
+- Our goal is to identify when explanations may be unreliable.
+
+## Dataset Overview
+
+**American Community Survey (ACS) Dataset**
+
+- 10,000 individual records
+- 12 variables, including age, occupation, class of worker, and weekly hours
+- 5,000 California records
+- 5,000 New York records
+- 0 missing values
+
+## Baseline Model Predictions
+
+**Predicting annual income above $50,000**
+
+- Average predicted probability: 17.76%
+- Lowest predicted probability: 0.06%
+- Highest predicted probability: 98.06%
+
+**Main takeaway:** The model gives different income probabilities across applicants but predictions by iteslef cannot show model accuracy.
+
+## KernelSHAP: Sampling Budgets
+
+**How much computation does KernelSHAP need?**
+
+- Tested four coalition budgets: 20, 50, 100, and 500
+- Used 20 the background records and one applicant
+- Larger sampling budgets generally require more computation
+- Results are specific to our experimental setup
+
+**Takeaway:** We must keep track of the computational cost with explanation reliability.
+
+## KernelSHAP: Stochastic Instability
+
+**Does KernelSHAP produce consistent explanations?**
+
+- Repeated the experiment using five random seeds
+- Sampling budget: 50
+- Occupation (OCCP) standard deviation: 0.001705
+- Class of worker (COW) standard deviation: 0.001691
+- Feature importance rankings changed between runs
+
+**Takeaway:** Limiting the coalition sampling can make unstable explanations
+
+## K-Means: Background Validity
+
+**Can background compression create unrealistic worker categories?**
+
+- SHAPs compressed background: 0 of 10 unsupported occupation codes
+- Standard arithmetic K-Means: 10 of 10 unsupported occupation codes
+- 8 of 10 arithmetic occupation centers were fractional
+- All 10 arithmetic centers had fractional class of worker values
+
+**Takeaway:** Averaging the features can create invalid worker categories.
+
+## California vs New York Comparison
+
+**How does weekly working time influence the model predictions?**
+
+- Comparing 5,000 records for California and 5,000 New York
+- Used marginal dependence to examine weekly working hours (WKHP)
+- Both states showed increasing predicted probabilities as hours increased
+- New York's predictions were a bit higher than Californias
+
+**At 43 hours per week:**
+
+- California: 19.31%
+- New York: 20.38%
+
+## Regional Comparison: Key Findings
+
+**Baseline model predictions**
+
+- California: 17.52%
+- New York: 18.00%
+
+**Average hours worked per week**
+
+- California: 37.70 hours
+- New York: 37.66 hours
+
+**Takeaway:** Similar marginal dependence results do not necessarily mean the relationships between working hours and income are identical in both states.
+
+We need the conditional effect method to figure out these differences further.
+
+## California vs. New York: Marginal Dependence
+
+```{python}
+#| echo: false
+#| warning: false
+#| message: false
+#| fig-width: 9
+#| fig-height: 4.4
+
+import matplotlib.pyplot as plt
+
+hours = [1, 8, 15, 22, 29, 36, 43, 50, 57, 64, 71, 78, 85, 92, 99]
+
+california = [
+    0.0128, 0.0210, 0.0342, 0.0548, 0.0861,
+    0.1314, 0.1931, 0.2714, 0.3632, 0.4622,
+    0.5609, 0.6524, 0.7317, 0.7968, 0.8479
+]
+
+new_york = [
+    0.0137, 0.0225, 0.0365, 0.0584, 0.0915,
+    0.1392, 0.2038, 0.2853, 0.3803, 0.4822,
+    0.5830, 0.6753, 0.7544, 0.8183, 0.8675
+]
+
+plt.figure(figsize=(9, 4.5))
+
+plt.plot(
+    hours,
+    [x * 100 for x in california],
+    marker="o",
+    label="California",
+    color="#651C32"
+)
+
+plt.plot(
+    hours,
+    [x * 100 for x in new_york],
+    marker="s",
+    label="New York",
+    color="#C73542"
+)
+
+plt.xlabel("Weekly Working Hours (WKHP)")
+plt.ylabel("Average Predicted Probability (%)")
+plt.title("Marginal Dependence by State")
+
+plt.legend()
+plt.grid(alpha=0.22)
+plt.tight_layout()
+plt.show()
+```
+
+**At 43 hours:** California = 19.31% | New York = 20.38%
+
+## PFI: Permutation Feature Importance
+
+**Teammate section — results to be added**
+
+- Estimate how permuting features changes model performance.
+- Measure unsupported occupation (OCCP) and level of worker (COW) combinations.
+- Explain how unrealistic records can alter the marginal explanations.
+
+## Conditional Effect Estimator
+
+**FILLER — ROHAN SECTION**
+
+## Deployment Recommendation
+
+**FILLER — ROHAN SECTION**
+
+## Final Conclusions
+
+- KernelSHAP attributions changed across random seeds.
+- Arithmetic K-Means produced unsupported categorical feature values.
+- California and New York had similar marginal dependence curves.
+- Conditional analysis is necessary before making stronger conclusions.
+
+**Key message:** Model explanations should be evaluated for reliability before they are used in high stakes decisions.
+
+## Questions? {.question-slide}
+
+**Thank you!**
+
