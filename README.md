@@ -33,7 +33,7 @@ source .venv/bin/activate       # On macOS / Linux
 # .venv\Scripts\activate        # On Windows
 ```
 
-### 2. Verify Vendor API Connectivity
+### 3. Verify Vendor API Connectivity
 ```python
 import pandas as pd
 import vendor_api

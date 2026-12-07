@@ -21,7 +21,6 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.6.0",
-    "mypy>=1.10.0",
 ]
 
 [build-system]
@@ -30,3 +29,6 @@ build-backend = "hatchling.build"
 
 [tool.uv]
 package = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]  # so vendor_api.pyc in the repo root can be imported

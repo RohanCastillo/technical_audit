@@ -1,0 +1,7 @@
+{
+  "function": "predict_proba",
+  "number_of_calls": 50,
+  "mean_seconds": 0.011538476925343275,
+  "median_seconds": 0.011790927033871412,
+  "std_seconds": 0.003248134421827631
+}
