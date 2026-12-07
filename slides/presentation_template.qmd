@@ -1,19 +1,506 @@
 ---
 title: "Technical Audit of a Labor-Income Scoring Model"
-author: "Team"
-format: revealjs
-execute:
-  echo: false
+subtitle: "Group 1: Labor Collinearity & 1D Accumulated Local Effects"
+author:
+  - Rohan Castillo
+date: "2026-12-09"
+title-slide-attributes:
+  data-background-color: "#1f3a5f"
+format:
+  revealjs:
+    theme: [default, custom.scss]
+    width: 1280
+    height: 720
+    margin: 0.06
+    slide-number: c/t
+    footer: "Group 1 · Technical Audit of a Labor-Income Scoring Model"
+    transition: fade
+    transition-speed: fast
+    embed-resources: true
+    toc: false
+    code-fold: false
+    code-overflow: wrap
+    echo: false
+    warning: false
+jupyter: python3
 ---
 
-## Setup & Data
+## Agenda
 
-## Inquiry 1: Standard Explainers
+::: {.agenda}
+1. Data, Baseline Scores, and Model Latency
+2. Inquiry 1: Marginal Shuffling and Coalition Breakdown
+3. Inquiry 2: Conditional Effect Estimator (ALE)
+4. Inquiry 3: ALE vs. PDP in CA and TX
+5. Inquiry 4: Deployment & Regulatory Recommendation
+:::
 
-## Inquiry 2: Conditional Estimator
+::: {.notes}
+Presenter: [NAME]
+:::
 
-## Inquiry 3: CA vs. TX
+## Overall Model Performance
 
-## Inquiry 4: Recommendation
+:::: {.columns}
 
-## Questions
+::: {.column width="46%"}
+All 10,000 audit records (5,000 CA + 5,000 TX), scored by the vendor model:
+
+::::: {.stat-grid}
+:::::: {.stat}
+[39.3%]{.stat-num} [actually earn > \$50K]{.stat-label}
+::::::
+:::::: {.stat}
+[43.0%]{.stat-num} [predicted to earn > \$50K]{.stat-label}
+::::::
+:::::: {.stat}
+[81.5%]{.stat-num} [accuracy (vs. 60.7% always predicting ≤ \$50K)]{.stat-label}
+::::::
+:::::: {.stat}
+[0.895]{.stat-num} [ROC AUC: ranks earners above non-earners well]{.stat-label}
+::::::
+:::::
+:::
+
+::: {.column width="54%"}
+![](../results/figures/roc_curve.png){width="100%"}
+
+[ROC curve: true vs. false positive rate at every score threshold. Closer to the top-left is better; the dashed line is random guessing.]{.caption}
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## CA vs. TX: TX Is Over-Predicted
+
+:::: {.columns}
+
+::: {.column width="50%"}
+| State | Accuracy | ROC AUC | Predicted > \$50K | Actual > \$50K |
+|-------|---------:|--------:|------------------:|---------------:|
+| CA    | 82.9% | 0.907 | 40.74% | 41.06% |
+| TX    | 80.0% | 0.889 | 45.26% | 37.46% |
+
+::::: {.stat-row}
+:::::: {.stat}
+[+7.8 pp]{.stat-num} [TX predicted minus actual positive rate (CA: −0.32 pp)]{.stat-label}
+::::::
+:::::
+
+- Scores are bimodal in both states: a large mode near 0, a smaller one near 1
+- TX works more hours: 25.6% work 45–60 h vs. 18.6% in CA
+:::
+
+::: {.column width="50%"}
+![](../results/figures/baseline_scores_by_state.png){width="100%"}
+
+[Distribution of predicted P(income > \$50K) for each state.]{.caption}
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+# Inquiry 1 {.section-slide background-color="#1f3a5f"}
+
+Marginal Shuffling and Coalition Breakdown
+
+## PFI: Shuffling Creates Impossible Records
+
+:::: {.columns}
+
+::: {.column width="42%"}
+::::: {.stat}
+[1,390 / 3,912]{.stat-num} [OCCP × COW pairs that actually occur (35.5%)]{.stat-label}
+:::::
+
+<br>
+
+| Column shuffled | Unsupported records |
+|-----------------|--------------------:|
+| OCCP | 12.41% |
+| COW  | 12.22% |
+:::
+
+::: {.column width="58%"}
+- **PFI** ranks a feature by the drop in model performance (accuracy) after its column is shuffled
+- Shuffling one column puts records on pairs with **zero empirical support**
+- The model never saw these combinations, so its predictions there are unconstrained extrapolation
+- The accuracy drop then mixes real importance with extrapolation error
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Derivation: PFI Samples the Product of the Marginals
+
+- $A = \text{OCCP}$, $B = \text{COW}$; support $S = \{(a,b) : p(a,b) > 0\}$, $|S| = 1{,}390$ of 3,912
+- Shuffling OCCP replaces record $i$ with $(A_{\pi(i)}, B_i)$ for a random permutation $\pi$:
+
+$$
+\Pr\big(A_{\pi(I)} = a,\ B_I = b\big)
+= \sum_{i=1}^{n} \frac{1}{n}\,\mathbf{1}[B_i = b]\,\frac{n_a}{n}
+= p_A(a)\,p_B(b)
+$$
+
+- Shuffled data: $\tilde p(a,b) = p_A(a)\,p_B(b)$; real data: $p(a,b) = p_A(a)\,p_{B \mid A}(b \mid a)$
+
+$$\tilde p = p \iff p_{B \mid A}(b \mid a) = p_B(b) \iff A \perp B$$
+
+- OCCP and COW are dependent, so shuffling puts mass on pairs outside $S$ (about 12%)
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## KernelSHAP: How It Works
+
+- Explains **one applicant's** prediction as a sum of per-feature contributions (SHAP values)
+- A **coalition** $C$ is a set of "present" features; absent features are filled in from **background rows** and the predictions averaged
+- KernelSHAP fits a weighted linear regression over coalitions; its coefficients are the $\phi_j$
+- Exact: all $2^{10} = 1{,}024$ coalitions. In practice it samples a **budget of $M$ coalitions**
+
+::::: {.stat-row}
+:::::: {.stat}
+[Row 7563]{.stat-num} [the applicant we explain]{.stat-label}
+::::::
+:::::: {.stat}
+[\|B\| = 50]{.stat-num} [random audit rows as background]{.stat-label}
+::::::
+:::::: {.stat}
+[M = 50]{.stat-num} [coalition budget in our seed test]{.stat-label}
+::::::
+:::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Derivation: KernelSHAP Value Function
+
+- Coalition $C$ of present features; background rows $r^{(1)}, \dots, r^{(m)}$, $m = 50$:
+
+$$v(C) = \frac{1}{m}\sum_{k=1}^{m} \hat f\big(x^*_C,\, r^{(k)}_{\bar C}\big)
+\quad \text{vs.} \quad
+v_{\text{cond}}(C) = \mathbb{E}\big[\hat f(x^*_C, X_{\bar C}) \mid X_C = x^*_C\big]$$
+
+- The applicant's present values are paired with random people's absent values: the same pairing problem as PFI
+- Equal only if $p(x_{\bar C} \mid x^*_C) = p(x_{\bar C})$
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## KernelSHAP: Combinatorial Explosion
+
+:::: {.columns}
+
+::: {.column width="48%"}
+Exact cost: $2^D \times |B| = 2^{10} \times 10{,}000$
+
+::::: {.stat-row}
+:::::: {.stat}
+[10.24 M]{.stat-num} [evaluations per applicant]{.stat-label}
+::::::
+:::::
+
+::::: {.stat-row}
+:::::: {.stat}
+[≈ 1.5 days]{.stat-num} [one call per row (τ ≈ 12–13 ms)]{.stat-label}
+::::::
+:::::: {.stat}
+[< 20 s]{.stat-num} [batched calls (how SHAP calls the model)]{.stat-label}
+::::::
+:::::
+
+- Most latency is per-call overhead, not per-row work, so the batched projection is the realistic one
+:::
+
+::: {.column width="52%"}
+![](../results/figures/latency_by_batch.png){width="100%"}
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Coalition Budget Profiling
+
+Same applicant and seed; only the number of sampled coalitions $M$ changes:
+
+:::: {.columns}
+
+::: {.column width="52%"}
+::::: {.big-table}
+```{python}
+import pandas as pd
+
+shap_budget = pd.read_csv("results/shap_budget.csv")
+shap_budget.style.format(precision=4).hide(axis="index")
+```
+:::::
+
+- Each budget samples different coalitions, so the attributions move
+:::
+
+::: {.column width="48%"}
+::::: {.stat-row}
+:::::: {.stat}
+[0.03–0.05 s]{.stat-num} [runtime at every $M$: no clear trend]{.stat-label}
+::::::
+:::::
+
+::::: {.stat-row}
+:::::: {.stat}
+[−0.100 to −0.114]{.stat-num} [OCCP attribution range across $M$]{.stat-label}
+::::::
+:::::
+
+::::: {.stat-row}
+:::::: {.stat}
+[3 sign flips]{.stat-num} [COW: +0.011 → −0.019 → +0.003 → −0.003]{.stat-label}
+::::::
+:::::
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Stochastic Instability ($M = 50$, 5 Seeds)
+
+Importance rank of each feature (1 = largest |SHAP value|):
+
+```{python}
+shap_seeds = pd.read_csv("results/shap_seeds.csv", index_col="seed")
+importance_ranks = shap_seeds.abs().rank(axis=1, ascending=False).astype(int)
+unstable_features = [name for name in importance_ranks.columns if importance_ranks[name].nunique() > 1]
+(
+    importance_ranks.reset_index()
+    .style.hide(axis="index")
+    .set_properties(subset=unstable_features, **{"background-color": "#fbd9b5", "font-weight": "bold"})
+)
+```
+
+[Orange columns: the feature's rank changes between seeds.]{.caption}
+
+- Std. dev. across seeds: OCCP 0.0046, COW 0.0056
+- **Rankings flip from Monte Carlo variance alone:** AGEP, RELP, WKHP, SEX, RAC1P
+- Stable: SCHL (always 1st), OCCP (always 2nd), POBP, MAR, COW
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## k-Means Background: Same Off-Manifold Problem
+
+:::: {.columns}
+
+::: {.column width="46%"}
+First 5 raw centroids from `shap.kmeans(X_audit, 10)`:
+
+```{python}
+import sys
+
+import shap
+
+sys.path.append(".")
+from xai_audit.conditional import features
+
+audit_data = pd.read_parquet("data/audit_sample.parquet")
+kmeans_raw = shap.kmeans(audit_data[features].to_numpy(), 10, round_values=False)
+centroids = pd.DataFrame(kmeans_raw.data, columns=features)
+centroids[["OCCP", "COW", "SCHL", "SEX"]].head().style.format(precision=2)
+```
+
+[Every value is an average of codes, e.g. SEX = 1.43.]{.caption}
+:::
+
+::: {.column width="54%"}
+::::: {.stat-row}
+:::::: {.stat}
+[10 / 10]{.stat-num} [raw centroids have an OCCP code that does not exist]{.stat-label}
+::::::
+:::::
+
+- Rounding snaps each feature to a real value on its own, but the combination can still be unsupported
+- The nearest code by number has no reason to be a similar occupation
+- Masking with these centroids evaluates the model in unpopulated regions, as shuffling does
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+# Inquiry 2 {.section-slide background-color="#1f3a5f"}
+
+Conditional Effect Estimator (ALE)
+
+## ALE for Hours Worked: Method and Result
+
+:::: {.columns}
+
+::: {.column width="46%"}
+::::: {.small}
+1. Split WKHP at quantiles: 21 percentiles → 11 intervals (45.76% work exactly 40 h)
+2. For people **inside** each interval, predict at the lower and upper edge; average the differences
+3. Accumulate the differences (cumulative sum)
+4. Center so the weighted mean over the population is 0
+
+Stays on the data: each person moves at most one interval.
+:::::
+
+::::: {.stat}
+[+0.29]{.stat-num} [steepest rise, between 30 and 45 h; flattens and dips slightly after about 50 h]{.stat-label}
+:::::
+
+:::
+
+::: {.column width="54%"}
+![](../results/figures/ale_wkhp_notebook.png){width="100%"}
+
+[Centered ALE of hours worked. Weighted mean ≈ −3.2 × 10⁻¹⁷, i.e. zero up to floating-point error.]{.caption}
+:::
+
+::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Derivation: ALE for WKHP {.dense}
+
+$$N_k = \{ i : z_{k-1} < x_{i,\text{WKHP}} \le z_k \} \quad (N_1 \text{ also includes } z_0)$$
+
+$$\hat\Delta_k = \frac{1}{|N_k|} \sum_{i \in N_k} \Big[\hat f\big(z_k, x_{i,\setminus \text{WKHP}}\big) - \hat f\big(z_{k-1}, x_{i,\setminus \text{WKHP}}\big)\Big]$$
+
+$$\tilde g(z_0) = 0, \qquad \tilde g(z_k) = \sum_{l=1}^{k} \hat\Delta_l$$
+
+$$\hat g(x) = \tilde g(x) - c, \qquad c = \frac{1}{n}\sum_{i=1}^{n} \tilde g\big(x_{i,\text{WKHP}}\big)$$
+
+Centering condition:
+
+$$\frac{1}{n}\sum_{i=1}^{n} \hat g\big(x_{i,\text{WKHP}}\big) = \frac{1}{n}\sum_{i=1}^{n} \tilde g\big(x_{i,\text{WKHP}}\big) - c = c - c = 0$$
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+# Inquiry 3 {.section-slide background-color="#1f3a5f"}
+
+ALE vs. PDP in CA and TX
+
+## ALE vs. PDP by State
+
+![](../results/figures/ale_vs_pdp_wkhp_by_state.png){width="100%"}
+
+- Below 35 h: PDP lower than ALE by up to 0.055 (CA) and 0.06 (TX)
+- 35–40 h: PDP slightly higher (up to 0.02); above 45 h: they agree
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Why They Diverge
+
+- PDP sets **everyone** to every hour value, e.g. full-time, highly educated workers at 1 h/week
+- ALE only uses people who really work in each interval, so **ALE is the curve to trust** for WKHP
+- Divergence needs both: WKHP correlated with other features **and** the hours effect depending on them
+- TX's centered curve sits lower because more TX residents work 45–60 h: a centering shift, not a smaller effect
+
+::::: {.stat-row}
+:::::: {.stat}
+[0.37]{.stat-num} [total ALE rise in CA]{.stat-label}
+::::::
+:::::: {.stat}
+[0.39]{.stat-num} [total ALE rise in TX]{.stat-label}
+::::::
+:::::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+# Inquiry 4 {.section-slide background-color="#1f3a5f"}
+
+Deployment & Regulatory Recommendation
+
+## Verdict: Do Not Deploy As-Is
+
+::: {.callout-important}
+## Prohibit until retrained
+Retrain with joint distribution constraints and recalibrate per region before any credit decisions.
+:::
+
+- **Regional bias:** TX over-predicted by 7.8 pp, which risks approving applicants who cannot repay
+- **Impossible inputs accepted:** fractional OCCP codes and unseen OCCP × COW pairs, so applicants can game the score
+- **Vendor's "OCCP is dominant" claim** rests on off-manifold tools; for our applicant, all 5 seeds ranked SCHL above OCCP
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Safeguards After Retraining
+
+:::: {.columns}
+
+::: {.column width="50%"}
+**Input validation**
+
+- OCCP is one of the 489 known codes
+- OCCP × COW is one of the 1,390 observed pairs
+- WKHP is a whole number from 1 to 99
+- Every categorical field is a valid code
+:::
+
+::: {.column width="50%"}
+**Operations**
+
+- Rejected inputs go to human review, not automatic denial
+- Track approval rates per region; recalibrate TX
+- Only conditional methods such as ALE to explain the model
+:::
+
+::::
+
+::: {.callout-note}
+Filters only block impossible inputs; the model still extrapolates and is miscalibrated for TX, so retraining comes first.
+:::
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+## Key Takeaways
+
+- **Marginal tools go off-manifold:** shuffling and k-means backgrounds create OCCP × COW combinations and codes that never occur
+- **KernelSHAP is unstable and off-manifold:** small budgets and different seeds flip rankings and signs, and coalitions pair the applicant's values with random people's
+- **ALE stays on the data:** each person only moves within their own interval of hours
+- **ALE vs. PDP:** they diverge below 35 h, where PDP relies on rare combinations
+- **Recommendation:** do not deploy until retrained with joint distribution constraints and recalibrated for TX
+
+::: {.notes}
+Presenter: [NAME]
+:::
+
+# Questions? {.section-slide background-color="#1f3a5f"}
+
+Thank you
+
+::: {.notes}
+Presenter: [NAME]
+:::

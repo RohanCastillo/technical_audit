@@ -1,0 +1,227 @@
+/*-- scss:defaults --*/
+
+@import url("https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Code+Pro:wght@400;600&display=swap");
+
+$navy: #1f3a5f;
+$blue: #2e5c8a;
+$accent: #e07a1f;
+$light: #f2f5f9;
+$muted: #5b6573;
+
+$body-bg: #ffffff;
+$body-color: #2b2f36;
+$link-color: $blue;
+$font-family-sans-serif: "Source Sans 3", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+$font-family-monospace: "Source Code Pro", Consolas, monospace;
+$presentation-font-size-root: 32px;
+$presentation-heading-font: $font-family-sans-serif;
+$presentation-heading-color: $navy;
+$presentation-heading-font-weight: 700;
+$presentation-h1-font-size: 2.2em;
+$presentation-h2-font-size: 1.35em;
+$code-block-font-size: 0.5em;
+
+/*-- scss:rules --*/
+
+// Slide titles: navy with an orange underline bar
+.reveal h2 {
+  padding-bottom: 0.2em;
+  margin-bottom: 0.55em;
+  border-bottom: 4px solid $accent;
+}
+
+.reveal strong {
+  color: $navy;
+}
+
+.reveal ul li,
+.reveal ol li {
+  margin-bottom: 0.35em;
+}
+
+// Title slide and section dividers sit on a navy gradient
+#title-slide h1,
+#title-slide .subtitle,
+#title-slide .quarto-title-author-name,
+#title-slide .date,
+.reveal .section-slide h1,
+.reveal .section-slide p {
+  color: #ffffff;
+}
+
+#title-slide h1 {
+  font-size: 1.9em;
+}
+
+#title-slide .subtitle {
+  color: #f6c48f;
+  font-size: 0.95em;
+}
+
+// Same vertical position for every divider
+.reveal .slides section.section-slide {
+  top: 0 !important;
+  padding-top: 210px !important;
+}
+
+// Equation-heavy slides: shrink the body, keep the title size
+.reveal .dense > :not(h2) {
+  font-size: 0.8em;
+}
+
+.reveal .callout {
+  font-size: 0.85em !important;
+}
+
+.reveal .section-slide h1 {
+  font-size: 2.6em;
+  margin-bottom: 0.15em;
+}
+
+.reveal .section-slide p {
+  font-size: 1.1em;
+  border-top: 4px solid $accent;
+  display: inline-block;
+  padding-top: 0.4em;
+}
+
+// Big-number cards
+.stat-row {
+  display: flex;
+  gap: 0.6em;
+  margin-bottom: 0.6em;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5em;
+  margin-bottom: 0.6em;
+}
+
+.stat {
+  flex: 1;
+  background: $light;
+  border-left: 6px solid $accent;
+  border-radius: 6px;
+  padding: 0.3em 0.6em;
+}
+
+.stat p {
+  margin: 0;
+}
+
+.stat-num {
+  display: block;
+  font-size: 1.5em;
+  font-weight: 700;
+  color: $navy;
+  line-height: 1.15;
+}
+
+.stat-label {
+  display: block;
+  font-size: 0.68em;
+  color: $muted;
+  line-height: 1.25;
+}
+
+// Agenda: numbered circles
+.reveal .agenda {
+  font-size: 1.5em;
+  margin-top: 0.8em;
+}
+
+.reveal .agenda ol {
+  list-style-type: none;
+  counter-reset: agenda;
+  margin-left: 0;
+}
+
+.agenda ol li {
+  counter-increment: agenda;
+  margin-bottom: 0.8em;
+  padding-left: 2.2em;
+  position: relative;
+}
+
+.agenda ol li::before {
+  content: counter(agenda);
+  position: absolute;
+  left: 0;
+  width: 1.5em;
+  height: 1.5em;
+  line-height: 1.5em;
+  border-radius: 50%;
+  background: $navy;
+  color: #ffffff;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.85em;
+}
+
+// Tables: compact, navy header, striped rows
+.reveal table {
+  font-size: 0.75em;
+  margin-bottom: 0.6em;
+}
+
+.reveal table th {
+  background: $navy;
+  color: #ffffff;
+}
+
+.reveal table tbody tr:nth-child(odd) {
+  background: $light;
+}
+
+.reveal table th,
+.reveal table td {
+  padding: 0.25em 0.6em;
+}
+
+.reveal .big-table table {
+  font-size: 0.95em;
+}
+
+// One-line explanation under a figure
+.caption {
+  display: block;
+  font-size: 0.55em;
+  color: $muted;
+  font-style: italic;
+  line-height: 1.3;
+  margin-top: 0.3em;
+}
+
+// Text helpers
+.small {
+  font-size: 0.75em;
+}
+
+.muted {
+  color: $muted;
+}
+
+.reveal .slide figure,
+.reveal .slide img {
+  margin: 0;
+}
+
+// Code slide: highlighted steps auto-scroll inside the box
+.reveal pre {
+  box-shadow: none;
+  border: 1px solid #d9dee5;
+  border-radius: 6px;
+}
+
+.reveal .code-slide pre code {
+  max-height: 500px;
+  font-size: 1.15em;
+  white-space: pre-wrap;
+}
+
+.reveal .footer {
+  color: $muted;
+  font-size: 0.45em;
+}
