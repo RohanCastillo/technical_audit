@@ -3,6 +3,7 @@ title: "Technical Audit Assignment: Empirical Evaluation of Labor Force Scoring 
 subtitle: "Course: Explainable AI | Team Project 1"
 author:
   - Rohan Castillo
+  - Oluwasade Adeyemo
 date: last-modified
 format:
   html:
