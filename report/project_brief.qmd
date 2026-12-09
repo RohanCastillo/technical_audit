@@ -441,14 +441,17 @@ Out of the 3,912 possible feature pairs of OCCP x COW, only 1,390 (35.5%) actual
 ### Permutation Feature Importance
 
 ```{python}
-def unsupported_feature_pairs_share(data, feature_1, feature_2, rng):
-    
-
+def unsupported_share_and_shuffled_accuracy(data, feature_1, feature_2, rng):
+    baseline_predictions = vendor_api.predict(data[features])
+    baseline_accuracy = accuracy_score(data['PINCP'], baseline_predictions)
     supported_pairs = set(zip(data[feature_1], data[feature_2]))
 
     shuffled = data.copy()
 
     shuffled[feature_1] = rng.permutation(shuffled[feature_1])
+
+    shuffled_predictions = vendor_api.predict(shuffled[features])
+    shuffled_accuracy = accuracy_score(data['PINCP'], shuffled_predictions)
 
 
     unsupported_pairs_count = 0
@@ -458,18 +461,21 @@ def unsupported_feature_pairs_share(data, feature_1, feature_2, rng):
 
     unsupported_pairs_share = unsupported_pairs_count / len(shuffled)
 
-    return unsupported_pairs_share
+    return unsupported_pairs_share, shuffled_accuracy, baseline_accuracy
 
 
 rng = np.random.default_rng(42)
 
-occp_unsupported_pairs_share = unsupported_feature_pairs_share(df_audit, 'OCCP', 'COW', rng)
+occp_unsupported_pairs_share, occp_shuffled_accuracy, baseline_accuracy = unsupported_share_and_shuffled_accuracy(df_audit, 'OCCP', 'COW', rng)
 
-cow_unsupported_pairs_share = unsupported_feature_pairs_share(df_audit, 'COW', 'OCCP', rng)
+cow_unsupported_pairs_share, cow_shuffled_accuracy, baseline_accuracy = unsupported_share_and_shuffled_accuracy(df_audit, 'COW', 'OCCP', rng)
 
 
-print(f'Shuffling OCCP:  {occp_unsupported_pairs_share:.2%} unsupported')
-print(f'Shuffling COW: {cow_unsupported_pairs_share:.2%} unsupported')
+print(f'Shuffling OCCP:  {occp_unsupported_pairs_share:.2%} unsupported, accuracy {occp_shuffled_accuracy:.4f}')
+print(f'Shuffling COW: {cow_unsupported_pairs_share:.2%} unsupported, accuracy {cow_shuffled_accuracy:.4f}')
+print(f'Baseline accuracy: {baseline_accuracy:.4f}')
+print(f'OCCP accuracy drop: {baseline_accuracy - occp_shuffled_accuracy:.4f}')
+print(f'COW accuracy drop: {baseline_accuracy - cow_shuffled_accuracy:.4f}')
 ```
 
 ### Mathematical Derivation: Permutation Feature Importance

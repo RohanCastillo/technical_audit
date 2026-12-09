@@ -121,10 +121,12 @@ Marginal Shuffling and Coalition Breakdown
 
 <br>
 
-| Column shuffled | Unsupported records |
-|-----------------|--------------------:|
-| OCCP | 12.41% |
-| COW  | 12.22% |
+| Column shuffled | Unsupported records | Accuracy drop |
+|-----------------|--------------------:|--------------:|
+| OCCP | 12.41% | 0.0419 |
+| COW  | 12.22% | 0.0045 |
+
+[Baseline accuracy 0.8146; one shuffle per column (seed 42).]{.caption}
 :::
 
 ::: {.column width="58%"}
