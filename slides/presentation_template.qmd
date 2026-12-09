@@ -3,6 +3,7 @@ title: "Technical Audit of a Labor-Income Scoring Model"
 subtitle: "Group 1: Labor Collinearity & 1D Accumulated Local Effects"
 author:
   - Rohan Castillo
+  - Oluwasade Adeyemo
 date: "2026-12-09"
 title-slide-attributes:
   data-background-color: "#1f3a5f"
